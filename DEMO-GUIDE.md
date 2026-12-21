@@ -9,7 +9,7 @@ Current verification: **202 automated tests passed**, plus **27 frontend contrac
 ## 1. Show the safe sample
 
 1. Choose **Try sample workspace**.
-2. Open **AI Workshop** and choose **Plan a change**. In a fresh sample, its starting schedule is tomorrow, 2–3 pm IST. If an old sample shows a past date, reset from Activity (this clears its sample receipts) or use a fresh browser profile.
+2. Open **AI Workshop** and choose **Plan a change**. In a fresh sample, its starting schedule is tomorrow, 2–3 pm IST. If an old sample shows a past date, use **Settings → Reset sample data** (this clears its sample receipts) or use a fresh browser profile.
 3. Keep the displayed date and propose **4 pm** and open the preview. Point out Riya's overlapping welcome-desk assignment and the Calendar/Sheets/people impact cards.
 4. Choose **Edit proposal** and change the start to **5 pm**. Explain that the original one-hour duration is preserved and the recorded overlap clears.
 
