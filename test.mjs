@@ -18,12 +18,12 @@ test('rejects invalid or past dates and invalid source durations', () => { asser
 test('adjacent assignments do not overlap', () => assert.equal(proposal(event, { ...input, start: '2027-01-01T11:30:00Z' }, fixedNow).conflicts.length, 0));
 test('rejects ambiguous boolean values and empty announcements', () => { assert.throws(() => proposal(event, { ...input, notify: 'false' }, fixedNow)); assert.throws(() => proposal(event, { ...input, message: '  ' }, fixedNow)); });
 
-async function fixture(t) {
+async function fixture(t, now = () => fixedNow) {
   const temporaryRoot = fileURLToPath(new URL('../../work/sample-reliability/', import.meta.url));
   await mkdir(temporaryRoot, { recursive: true });
   const directory = await mkdtemp(join(temporaryRoot, 'test-'));
   let server;
-  async function start() { server = await createApp({ dataDir: directory, now: () => fixedNow }); }
+  async function start() { server = await createApp({ dataDir: directory, now }); }
   async function stop() { if (server?.listening) await new Promise((resolve, reject) => { server.closeAllConnections(); server.close(error => error ? reject(error) : resolve()); }); }
   await start();
   t.after(async () => { await stop(); const target = resolve(directory); assert.ok(target.startsWith(resolve(temporaryRoot) + '\\') || target.startsWith(resolve(temporaryRoot) + '/')); await rm(target, { recursive: true, force: true }); });
@@ -123,4 +123,29 @@ test('GET reset is rejected and malformed saved JSON is preserved', async t => {
   const { owner, file } = await fixture(t), plan = await preview(owner); await approve(owner, plan);
   assert.equal((await owner.request('reset')).status, 405); assert.equal((await owner.request('state')).data.runs.length, 1);
   await writeFile(file(), '{broken json'); const result = await owner.request('state'); assert.equal(result.status, 500); assert.equal(await readFile(file(), 'utf8'), '{broken json');
+});
+
+test('fresh and reset samples use tomorrow in IST, without moving an existing session', async t => {
+  let now = Date.parse('2026-12-31T19:00:00Z'); // Jan 1, 12:30 am IST
+  const { owner } = await fixture(t, () => now);
+  const { data: initial } = await owner.request('state');
+  assert.equal(initial.events[0].start, '2027-01-02T08:30:00.000Z');
+
+  const conflict = await preview(owner, { start: '2027-01-02T16:00:00+05:30' });
+  assert.equal(conflict.conflicts[0].title, 'Welcome desk');
+  const safe = await preview(owner, { start: '2027-01-02T17:00:00+05:30', failure: true, notify: false });
+  assert.equal(safe.conflicts.length, 0);
+  const { data: run } = await approve(owner, safe);
+  assert.deepEqual(run.steps.slice(0, 2).map(step => step.status), ['Verified', 'Failed']);
+  const { data: recovered } = await owner.request('retry', { runId: run.id });
+  assert.deepEqual(recovered.steps.slice(0, 2).map(step => step.status), ['Verified', 'Verified']);
+  assert.equal(recovered.steps[0].attempts, 1);
+  assert.equal((await owner.request('state')).data.notificationOutcomes.length, 0);
+
+  now += 3 * 86_400_000;
+  assert.equal((await owner.request('state')).data.runs[0].id, recovered.id);
+  assert.equal((await owner.request('reset', {})).status, 200);
+  const { data: reset } = await owner.request('state');
+  assert.equal(reset.events[0].start, '2027-01-05T08:30:00.000Z');
+  assert.deepEqual(reset.runs, []);
 });
