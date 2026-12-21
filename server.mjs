@@ -19,10 +19,16 @@ const complete = run => run.steps.every(step => ['Verified', 'Skipped'].includes
 const digest = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 class HttpError extends Error { constructor(status, message) { super(message); this.status = status; } }
 
-export function seed() {
+export function seed(now = Date.now()) {
+  // Anchor fresh fictional sessions to tomorrow's calendar date in IST.
+  // The saved session itself never moves, so old receipts remain readable.
+  const oneDay = 86_400_000;
+  const istOffset = 330 * 60_000;
+  const tomorrowInIst = Math.floor((now + istOffset) / oneDay) * oneDay + oneDay;
+  const sampleDate = (offset, time) => new Date(tomorrowInIst + offset * oneDay).toISOString().slice(0, 10) + 'T' + time + '.000Z';
   const events = [
-    { id: 'AI-101', title: 'AI Workshop', category: 'Workshop', location: 'Hacker House · Goa', start: '2026-10-31T08:30:00.000Z', end: '2026-10-31T09:30:00.000Z', timezone: 'Asia/Kolkata', participants: [{ name: 'Aarav Shah', email: 'aarav@example.com', role: 'Participant' }, { name: 'Maya Rao', email: 'maya@example.com', role: 'Participant' }, { name: 'Riya Mehta', email: 'riya@example.com', role: 'Volunteer' }], assignments: [{ name: 'Riya Mehta', title: 'Welcome desk', start: '2026-10-31T10:30:00.000Z', end: '2026-10-31T11:30:00.000Z' }], calendar: 'AI Workshop', sheet: 'Goa event schedule', version: 1 },
-    { id: 'DES-102', title: 'Design for good', category: 'Community', location: 'Studio B · Goa', start: '2026-11-01T04:30:00.000Z', end: '2026-11-01T06:00:00.000Z', timezone: 'Asia/Kolkata', participants: [], assignments: [], calendar: 'Design for good', sheet: 'Goa event schedule', version: 1 }
+    { id: 'AI-101', title: 'AI Workshop', category: 'Workshop', location: 'Hacker House · Goa', start: sampleDate(0, '08:30:00'), end: sampleDate(0, '09:30:00'), timezone: 'Asia/Kolkata', participants: [{ name: 'Aarav Shah', email: 'aarav@example.com', role: 'Participant' }, { name: 'Maya Rao', email: 'maya@example.com', role: 'Participant' }, { name: 'Riya Mehta', email: 'riya@example.com', role: 'Volunteer' }], assignments: [{ name: 'Riya Mehta', title: 'Welcome desk', start: sampleDate(0, '10:30:00'), end: sampleDate(0, '11:30:00') }], calendar: 'AI Workshop', sheet: 'Goa event schedule', version: 1 },
+    { id: 'DES-102', title: 'Design for good', category: 'Community', location: 'Studio B · Goa', start: sampleDate(1, '04:30:00'), end: sampleDate(1, '06:00:00'), timezone: 'Asia/Kolkata', participants: [], assignments: [], calendar: 'Design for good', sheet: 'Goa event schedule', version: 1 }
   ];
   const records = Object.fromEntries(events.map(event => [event.id, { eventId: event.id, start: event.start, end: event.end, revision: 1 }]));
   return { schemaVersion: 2, events, plans: [], runs: [], sampleSources: { calendar: clone(records), sheet: clone(records) }, notificationOutcomes: [] };
@@ -66,7 +72,7 @@ export async function createApp({ dataDir = join(root, 'data'), sampleEphemeral 
   async function load(id) {
     let value;
     try { value = JSON.parse(await readFile(pathFor(id), 'utf8')); }
-    catch (error) { if (error.code === 'ENOENT') return seed(); throw new HttpError(500, 'Saved sample data could not be read. Your existing file has been preserved.'); }
+    catch (error) { if (error.code === 'ENOENT') return seed(now()); throw new HttpError(500, 'Saved sample data could not be read. Your existing file has been preserved.'); }
     if (value.schemaVersion !== 2 || !Array.isArray(value.events) || !Array.isArray(value.plans) || !Array.isArray(value.runs) || !value.sampleSources?.calendar || !value.sampleSources?.sheet || !Array.isArray(value.notificationOutcomes)) throw new HttpError(500, 'Saved sample data has an unsupported format. Your existing file has been preserved.');
     return value;
   }
@@ -181,7 +187,7 @@ export async function createApp({ dataDir = join(root, 'data'), sampleEphemeral 
       const result = await locked(id, async () => {
         const state = await load(id);
         if (url.pathname === '/api/state') { await save(id, state); return { ...state, mode: 'sample', liveReady: false, sampleEphemeral: sampleEphemeral === true }; }
-        if (url.pathname === '/api/reset') { await save(id, seed()); return { ok: true }; }
+        if (url.pathname === '/api/reset') { await save(id, seed(now())); return { ok: true }; }
         if (url.pathname === '/api/preview') {
           const event = state.events.find(item => item.id === body.eventId);
           if (!event) throw new HttpError(404, 'Workshop not found.');
